@@ -1,0 +1,9 @@
+{
+  "id": "parametric-bases",
+  "name": "Parametric Bases",
+  "version": "0.2.0",
+  "minAppVersion": "1.16.2",
+  "description": "Per-tab filters and reusable parameter profiles for native Bases tables.",
+  "author": "Local",
+  "isDesktopOnly": false
+}
