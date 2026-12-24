@@ -1,8 +1,11 @@
 'use strict';
 
 const { Modal, PluginSettingTab, Notice, Setting } = require('obsidian');
-const { validate } = require('./engine');
-const { initialSettings } = require('./config');
+const { profileName } = require('./config');
+
+const suggestedProperties = [
+  'file.name', 'file.tags', 'note.status', 'note.task/category', 'note.task/priority', 'note.completed'
+];
 
 const types = {
   select: 'Dropdown', multi: 'Multiple values', text: 'Text search',
@@ -23,34 +26,94 @@ function setKind(f, type) {
   if (type === 'hideCompleted') Object.assign(f, {doneValue:'done',dateProperty:'note.completed'});
 }
 
-// A draft does not affect a table until its author presses Save.
 class Configure extends Modal {
   constructor(plugin, view) {
     super(plugin.app);
     this.plugin = plugin;
+    this.view = view;
+    this.controller = view.controller;
     this.path = view.file.path;
     this.viewName = view.controller.viewName;
-    this.properties = [...new Set([...(view.controller.view?.allProperties || []),
-      'file.name','file.tags','note.status','note.task/category','note.task/priority','note.completed'])].sort();
+  }
+  isCurrentView() {
+    return this.view.file?.path === this.path && this.view.controller === this.controller &&
+      this.controller.viewName === this.viewName && this.controller.view?.type === 'table' &&
+      (!this.view.leaf || this.view.leaf.view === this.view);
   }
   onOpen() {
-    const {plugin,contentEl:body,path,viewName} = this;
-    const source = plugin.settings;
-    const same = b => b.path === path && b.view === viewName;
-    const binding = source.bindings.find(same);
-    const profiles = source.profiles;
-    let chosen = binding?.profile || Object.keys(profiles)[0];
-    const draftOf = name => JSON.parse(JSON.stringify(profiles[name] || initialSettings().profiles.Tasks));
-    let fields = draftOf(chosen);
+    const {plugin, contentEl:body, controller, path, viewName} = this;
     this.setTitle('Table parameters');
-    body.createEl('p', {text:path+'  /  '+viewName,cls:'pb-help'});
+    body.createEl('p', {text:`${path} / ${viewName}`, cls:'pb-help pb-view-label'});
+    if (!this.isCurrentView()) {
+      body.createEl('p', {text:'The table view changed. Reopen this dialog.', cls:'pb-error'});
+      return;
+    }
+    const profiles = plugin.settings.profiles;
+    const current = profileName(plugin.settings, path, viewName, controller.getViewConfig());
+    const profileSetting = new Setting(body).setName('Profile');
+    const select = profileSetting.controlEl.createEl('select', {cls:'dropdown', attr:{'aria-label':'Profile'}});
+    select.createEl('option', {text:'None', value:''});
+    for (const name of Object.keys(profiles)) select.createEl('option', {text:name, value:name});
+    if (current && !Object.hasOwn(profiles, current)) {
+      select.createEl('option', {text:`${current} (unavailable)`, value:current});
+    }
+    select.value = current;
+
+    const error = body.createEl('p', {cls:'pb-error', attr:{role:'alert'}});
+    let applying = false;
+    new Setting(body)
+      .addButton(button => button.setButtonText('Manage profiles').onClick(() => {
+        if (applying) return;
+        const properties = this.isCurrentView() ? (controller.view.allProperties ?? []) : [];
+        this.close();
+        new Profiles(plugin, select.value, properties).open();
+      }))
+      .addButton(button => button.setButtonText('Cancel').onClick(() => {
+        if (!applying) this.close();
+      }))
+      .addButton(button => button.setCta().setButtonText('Apply').onClick(async () => {
+        if (applying) return;
+        applying = true;
+        try {
+          if (!this.isCurrentView()) throw Error('The table view changed. Reopen this dialog.');
+          if (select.value && !Object.hasOwn(plugin.settings.profiles, select.value)) {
+            throw Error('Choose an available profile or None.');
+          }
+          await plugin.setProfile(this.view, select.value);
+          this.close();
+        } catch (e) {
+          error.setText(e.message);
+        } finally {
+          applying = false;
+        }
+      }));
+  }
+}
+
+class Profiles extends Modal {
+  constructor(plugin, preferredProfile = '', properties = [], onSave = () => {}) {
+    super(plugin.app);
+    this.plugin = plugin;
+    this.preferredProfile = preferredProfile;
+    this.properties = [...new Set([...suggestedProperties, ...properties])].sort();
+    this.onSave = onSave;
+  }
+  onOpen() {
+    const {plugin, contentEl:body} = this;
+    const source = plugin.settings;
+    const profiles = source.profiles;
+    const names = Object.keys(profiles);
+    let chosen = Object.hasOwn(profiles, this.preferredProfile) ? this.preferredProfile : (names[0] ?? '');
+    const draftOf = name => name ? structuredClone(profiles[name]) : [];
+    let fields = draftOf(chosen);
+    this.setTitle('Manage profiles');
     const head = body.createDiv('pb-edit-row');
     const profile = head.createEl('select', {cls:'dropdown',attr:{'aria-label':'Profile'}});
-    for (const name of Object.keys(profiles)) profile.createEl('option',{text:name,value:name});
-    if (chosen) profile.value = chosen;
-    const nameInput = fieldInput(head, 'Profile name', chosen || 'Tasks', ()=>{});
-    const helper = body.createEl('p',{cls:'pb-help'});
-    helper.setText('Save updates this profile everywhere. Enter a new name to save a separate copy.');
+    profile.createEl('option',{text:'New profile',value:''});
+    for (const name of names) profile.createEl('option',{text:name,value:name});
+    profile.value = chosen;
+    const nameInput = fieldInput(head, 'Profile name', chosen, ()=>{});
+    body.createEl('p', {text:'Save updates the profile in every view that uses it. Enter a new name to save a copy.', cls:'pb-help'});
     const choices = body.createEl('datalist');
     choices.id = 'pb-list-' + Math.random().toString(36).slice(2);
     for (const property of this.properties) choices.createEl('option', {value:property});
@@ -93,25 +156,20 @@ class Configure extends Modal {
       draw();
     };
     const error=body.createEl('p',{cls:'pb-error',attr:{role:'alert'}});
-    const finish=async enabled=>{
+    const save = async () => {
       try {
         if(source!==plugin.settings) throw Error('Settings changed. Reopen this dialog.');
-        const next={profiles:{...profiles},bindings:source.bindings.filter(b=>!same(b))};
-        if(enabled){
-          const name=nameInput.value.trim();
-          if(!fields.length) throw Error('Add a parameter or disable this view.');
-          if(name!==chosen && Object.hasOwn(profiles,name)) throw Error('Choose a different profile name.');
-          Object.defineProperty(next.profiles,name,{value:fields,enumerable:true,configurable:true,writable:true});
-          next.bindings.push({path,view:viewName,profile:name});
-        }
-        await plugin.saveSettings(validate(next));
+        const name = nameInput.value === chosen ? chosen : nameInput.value.trim();
+        if (!name) throw Error('Enter a profile name.');
+        if (!fields.length) throw Error('Add a parameter before saving.');
+        if (name !== chosen && Object.hasOwn(profiles, name)) throw Error('Choose a different profile name.');
+        await plugin.saveSettings({...source, profiles:{...profiles, [name]:fields}});
         this.close();
+        this.onSave();
       } catch(e){error.setText(e.message)}
     };
-    const bar=new Setting(body);
-    if(binding) bar.addButton(b=>b.setButtonText('Disable here').onClick(()=>finish(false)));
-    bar.addButton(b=>b.setButtonText('Cancel').onClick(()=>this.close()))
-      .addButton(b=>b.setCta().setButtonText('Save').onClick(()=>finish(true)));
+    new Setting(body).addButton(b=>b.setButtonText('Cancel').onClick(()=>this.close()))
+      .addButton(b=>b.setCta().setButtonText('Save').onClick(save));
   }
 }
 
@@ -120,18 +178,24 @@ class Preferences extends PluginSettingTab {
     const el=this.containerEl;
     el.empty();
     el.createEl('p',{text:'Open a Bases table, then run “Configure table parameters” from the command palette. Profiles can be shared across tables.'});
-    el.createEl('h3',{text:'Profiles and bindings'});
-    el.createEl('p',{text:'Advanced JSON editor. Changes apply only after validation. Saving resets temporary selections.',cls:'pb-help'});
     const source=this.plugin.settings;
-    const editor=el.createEl('textarea',{cls:'pb-config',attr:{'aria-label':'Profiles and bindings',spellcheck:'false'}});
-    editor.value=JSON.stringify(source,null,2);
+    const savedJson=JSON.stringify(source.profiles,null,2);
+    new Setting(el).setName('Profiles').addButton(b=>b.setButtonText('Manage profiles').onClick(() => {
+      new Profiles(this.plugin, '', [], () => {
+        if (editor.value === savedJson) this.display();
+      }).open();
+    }));
+    el.createEl('h3',{text:'Advanced profile editor'});
+    el.createEl('p',{text:'Advanced JSON editor. Changes apply only after validation. Saving resets temporary selections.',cls:'pb-help'});
+    const editor=el.createEl('textarea',{cls:'pb-config',attr:{'aria-label':'Profiles JSON',spellcheck:'false'}});
+    editor.value=savedJson;
     const error=el.createEl('p',{cls:'pb-error',attr:{role:'alert'}});
     new Setting(el).addButton(b=>b.setButtonText('Revert').onClick(()=>this.display()))
       .addButton(b=>b.setCta().setButtonText('Save').onClick(async()=>{
         try{
           if(source!==this.plugin.settings) throw Error('Settings changed. Revert to load the latest version.');
-          await this.plugin.saveSettings(validate(JSON.parse(editor.value)));
-          this.display();new Notice('Saved table parameters');
+          await this.plugin.saveSettings({...source, profiles:JSON.parse(editor.value)});
+          this.display();new Notice('Saved profiles');
         }catch(e){error.setText(e.message)}
       }));
   }
