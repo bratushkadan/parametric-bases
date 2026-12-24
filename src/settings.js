@@ -1,6 +1,7 @@
 'use strict';
 
 const { Modal, PluginSettingTab, Notice, Setting } = require('obsidian');
+const { TasksDialog } = require('./task-dialog');
 const { profileName } = require('./config');
 
 const suggestedProperties = [
@@ -58,6 +59,12 @@ class Configure extends Modal {
       select.createEl('option', {text:`${current} (unavailable)`, value:current});
     }
     select.value = current;
+    new Setting(body).setName('Tasks template')
+      .addButton(button=>button.setButtonText('Create Tasks view').onClick(()=>{
+        if (!this.isCurrentView()) return;
+        this.close();
+        new TasksDialog(plugin,this.view).open();
+      }));
 
     const error = body.createEl('p', {cls:'pb-error', attr:{role:'alert'}});
     let applying = false;

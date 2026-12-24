@@ -207,3 +207,5 @@
   .is-mobile .pb-panel .pb-field { grid-column: span 2; }
 }
 .pb-view-label { overflow-wrap: anywhere; }
+
+.pb-namespace { min-width: 0; width: min(100%, 16em); }

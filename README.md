@@ -21,6 +21,27 @@ node build.js
 
 For Android, build on a computer and transfer the same three files to your mobile vault.
 
+## Create a Tasks view
+
+Open a standalone base, run **Parametric Bases → Create Tasks view** from the command palette and enter a namespace such as `health` or `work/team`. The same action is available in **Configure table parameters**. The plugin adds a native Table view to the current file. Running the command again for that namespace opens the existing view. Other views keep their formulas and settings.
+
+- A namespace of `health` selects notes tagged `task` and `health`. The editable category column, grouping and dropdown use `health/category`. The shared Tasks profile stays unchanged.
+- The template includes name, priority, status, duration, due date, completion date and category. It sorts by numeric priority, then name. Formula Forge helpers are used when present at creation time. Without them the template uses native formulas. Other devices need the same helpers if a view references them.
+- Native **New** uses the view's tags and includes `completed`, `duration`, `task/priority` (0) and the category key. Existing tasks need a `completed` property, which can be blank. Global filters and any base-wide new-item template still apply.
+- Choose **All namespaces** to group tasks across areas by a calculated, read-only category. For vault-wide results, start with a base without global filters. A scope-specific table is the place to edit category values.
+
+A simple native Bases formula for the first nonempty value of any property ending in `/category` is
+
+```js
+file.properties.keys().filter(value.endsWith("/category")).sort().map(file.properties[value]).filter(!value.isEmpty())[0]
+```
+
+The generated overview prefers an exact tag match in tag order, then a matching parent tag, then the legacy `task/category` key, then the first remaining nonempty match in sorted key order. No match leaves the row uncategorized.
+
+The template creates regular YAML once. You can edit it afterwards. Existing declarations with the same formula name but different expressions are preserved by allocating another name. If a complex YAML layout cannot be safely extended, the command refuses the write. As with other Bases edits, Obsidian may reformat YAML on save.
+
+For custom profiles, `note.{{namespace}}/extra` resolves to the corresponding note property in a scoped view. The default `note.task/category` field automatically uses the scoped category when a view declares a namespace. Creating a view does not rename existing note properties.
+
 ## Choose a profile
 
 Open a standalone `.base` file. In **Add view** or **Configure view**, choose **Table** and set **Parameter profile** to **Tasks**. Choose **None** to remove the panel for that view. You can also run **Parametric Bases: Configure table parameters** or use the settings button next to Reset, then click **Apply**.

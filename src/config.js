@@ -25,7 +25,19 @@ function profileName(settings, path, view, config) {
 
 function resolve(settings, path, view, config) {
   const name = profileName(settings, path, view, config);
-  return Object.hasOwn(settings.profiles, name) ? settings.profiles[name] : undefined;
+  if (!Object.hasOwn(settings.profiles, name)) return undefined;
+  const fields = settings.profiles[name];
+  const ns = config?.get?.('namespace');
+  if (typeof ns !== 'string' || !ns) return fields;
+  const category = ns === '*' ? config.get('categoryFormula') : 'note.'+ns+'/category';
+  const expand = key => {
+    if (key === 'note.task/category' || key === 'note.{{namespace}}/category') return category || key;
+    return ns === '*' ? key : key.replaceAll('{{namespace}}',ns);
+  };
+  return fields.map(field => ({
+    ...field, property:expand(field.property),
+    ...(field.dateProperty ? {dateProperty:expand(field.dateProperty)} : {})
+  }));
 }
 
 // Obsidian 1.16 uses this registration for both new and existing table views.

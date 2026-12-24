@@ -4,6 +4,7 @@ const { Plugin, Notice, setIcon, setTooltip, parseYaml } = require('obsidian');
 const { mount } = require('./panel');
 const { attach } = require('./adapter');
 const { validate } = require('./engine');
+const { TasksDialog } = require('./task-dialog');
 const { migrate } = require('./migration');
 const { initialSettings, resolve, installOption, KEY } = require('./config');
 const { Preferences, Configure } = require('./settings');
@@ -35,6 +36,16 @@ class ParametricBases extends Plugin {
         const view = w.activeLeaf?.view;
         if (view?.getViewType() !== 'bases' || !view.file || view.controller?.view?.type !== 'table') return false;
         if (!checking) new Configure(this, view).open();
+        return true;
+      }
+    });
+    this.addCommand({
+      id: 'create-tasks-view',
+      name: 'Create Tasks view',
+      checkCallback: checking => {
+        const view = w.activeLeaf?.view;
+        if (view?.getViewType() !== 'bases' || !view.file || !view.controller) return false;
+        if (!checking) new TasksDialog(this, view).open();
         return true;
       }
     });

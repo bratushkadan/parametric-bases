@@ -49,7 +49,7 @@ function attach(c, lookup, mount, report) {
       return rows;
     }
     if (!Array.isArray(rows)) throw Error('Unexpected Bases query result');
-    const id = JSON.stringify([path, c.viewName, config?.get?.(KEY)]);
+    const id = JSON.stringify([path, c.viewName, config?.get?.(KEY), config?.get?.('namespace'), config?.get?.('categoryFormula')]);
     if (key !== id || host?.parentNode !== c.viewContainerEl.parentNode) {
       clear();
       key = id;
