@@ -155,8 +155,9 @@ function validDefault(field) {
 }
 
 function validate(settings) {
-  if (!isObject(settings) || !isObject(settings.profiles) || !Array.isArray(settings.bindings)) {
-    throw new Error('Settings must contain a profiles object and a bindings array.');
+  if (!isObject(settings) || !isObject(settings.profiles) ||
+      (settings.bindings !== undefined && !Array.isArray(settings.bindings))) {
+    throw new Error('Expected profiles, with an optional legacy bindings array.');
   }
 
   for (const [name, fields] of Object.entries(settings.profiles)) {
@@ -176,7 +177,7 @@ function validate(settings) {
   }
 
   const bindings = new Set();
-  for (const binding of settings.bindings) {
+  for (const binding of settings.bindings || []) {
     if (!isObject(binding) || !isText(binding.path) || !binding.path.endsWith('.base') ||
         /^[a-zA-Z]:|[\\\0]/.test(binding.path) ||
         binding.path.split('/').some((part) => !part || part === '.' || part === '..') ||

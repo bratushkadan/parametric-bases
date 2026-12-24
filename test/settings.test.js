@@ -3,12 +3,12 @@ const test = require('node:test');
 const { initialSettings, resolve } = require('../src/config');
 const { validate } = require('../src/engine');
 test('unbound by default, same profile can serve independent bases', () => {
-  const s = validate(initialSettings());
+  const s = validate({...initialSettings(),bindings:[]});
   assert.equal(resolve(s, 'Test.base', 'Tasks'), undefined);
   for (const path of ['Test.base','Another.base']) s.bindings.push({path, view:'Tasks', profile:'Tasks'});
   for (const {path} of s.bindings) assert.equal(resolve(validate(s),path,'Tasks'),s.profiles.Tasks);
   assert.equal(resolve(s, 'Test.base','Pages'),undefined);
-  assert.equal(initialSettings().bindings.length,0);
+  assert.equal(initialSettings().bindings,undefined);
 });
 test('reject invalid edits before writing',()=>{
   const { Tasks } = initialSettings().profiles;

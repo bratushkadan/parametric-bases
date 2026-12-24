@@ -1,5 +1,6 @@
 'use strict';
 
+const { KEY } = require('./config');
 const { defaults, options, matches } = require('./engine');
 
 // The only module that touches private Bases methods. Never patch a prototype:
@@ -41,13 +42,14 @@ function attach(c, lookup, mount, report) {
   function filter(rows) {
     total = undefined;
     const path = c.query?.file?.path;
-    const fields = path && c.view?.type === 'table' && lookup(path, c.viewName);
+    const config = c.getViewConfig?.();
+    const fields = path && c.view?.type === 'table' && lookup(path, c.viewName, config);
     if (!fields?.length) {
       if (host) clear();
       return rows;
     }
     if (!Array.isArray(rows)) throw Error('Unexpected Bases query result');
-    const id = JSON.stringify([path, c.viewName]);
+    const id = JSON.stringify([path, c.viewName, config?.get?.(KEY)]);
     if (key !== id || host?.parentNode !== c.viewContainerEl.parentNode) {
       clear();
       key = id;

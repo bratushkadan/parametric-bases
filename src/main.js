@@ -1,10 +1,11 @@
 'use strict';
 
-const { Plugin, Notice, setIcon, setTooltip } = require('obsidian');
+const { Plugin, Notice, setIcon, setTooltip, parseYaml } = require('obsidian');
 const { mount } = require('./panel');
 const { attach } = require('./adapter');
 const { validate } = require('./engine');
-const { initialSettings, resolve } = require('./config');
+const { migrate } = require('./migration');
+const { initialSettings, resolve, installOption, KEY } = require('./config');
 const { Preferences, Configure } = require('./settings');
 
 class ParametricBases extends Plugin {
@@ -14,6 +15,7 @@ class ParametricBases extends Plugin {
     this.register(() => {
       this.stopped = true;
       clearTimeout(this.timer);
+      this.removeOption?.();
       this.releaseAll();
     });
     this.settings = initialSettings();
@@ -23,6 +25,7 @@ class ParametricBases extends Plugin {
       this.warn(e);
     }
     if (this.stopped) return;
+    this.migrating = Boolean(this.settings.bindings);
     const w = this.app.workspace;
     this.addSettingTab(new Preferences(this.app, this));
     this.addCommand({
@@ -40,7 +43,29 @@ class ParametricBases extends Plugin {
       clearTimeout(this.timer);
       this.timer = setTimeout(() => this.reconcile(), 60);
     };
-    w.onLayoutReady(schedule);
+    w.onLayoutReady(async () => {
+      if (this.stopped) return;
+      this.ensureOptions();
+      const previous = this.settings;
+      if (previous.bindings) {
+        this.migrating = true;
+        try {
+          const migrated = await migrate(this.app.vault, previous, parseYaml,
+            (b,error) => console.warn('Parametric Bases: keeping legacy binding', b.path, b.view, error),
+            () => this.stopped);
+          if (this.stopped) return;
+          if (!migrated.bindings || migrated.bindings.length !== previous.bindings.length) {
+            await this.saveData(migrated);
+            this.settings = migrated;
+          }
+          if (migrated.bindings?.length) {
+            new Notice('Parametric Bases: kept '+migrated.bindings.length+' pending profile link(s). Check the base path and view name.');
+          }
+        } catch (e) { this.warn(e); }
+        finally { this.migrating = false; }
+      }
+      schedule();
+    });
     for (const event of ['layout-change', 'active-leaf-change', 'file-open']) {
       this.registerEvent(w.on(event, schedule));
     }
@@ -74,13 +99,36 @@ class ParametricBases extends Plugin {
     return panel;
   }
 
+  ensureOptions() {
+    const table = this.app.internalPlugins?.plugins?.bases?.instance?.getRegistration?.('table');
+    if (!table || table === this.table) return;
+    this.removeOption?.();
+    this.table = table;
+    try {
+      this.removeOption = installOption(table, () => this.settings.profiles, () => this.settings.bindings);
+    } catch (error) { this.warn(error); }
+  }
+
+  setProfile(view, name) {
+    if (this.stopped || this.migrating) throw Error('Wait for Parametric Bases to finish loading.');
+    if (name && !Object.hasOwn(this.settings.profiles, name)) throw Error('Unknown profile.');
+    const config = view.controller.getViewConfig();
+    if (config?.type !== 'table' || typeof config.set !== 'function') throw Error('Table unavailable.');
+    const pending = this.settings.bindings?.some(b => b.path === view.file.path && b.view === config.name);
+    const value = name || (pending ? '' : null);
+    if ((config.get(KEY) ?? null) === value) return;
+    config.set(KEY, value);
+    // Flush the native debounced save before closing the Apply dialog.
+    return view.save?.();
+  }
+
   reconcile() {
     if (this.stopped) return;
-    const relevant = new Set(this.settings.bindings.map(b => b.path));
+    this.ensureOptions();
     const controllers = new Set();
     for (const leaf of this.app.workspace.getLeavesOfType('bases')) {
       const view = leaf.view;
-      if (leaf.isDeferred || !relevant.has(view.file?.path)) continue;
+      if (leaf.isDeferred || !view.file?.path) continue;
       const c = view.controller;
       if (!c) {
         if (!this.missingController) this.warn(Error('This version of Bases has no supported table controller.'));
@@ -91,7 +139,7 @@ class ParametricBases extends Plugin {
       if (this.sessions.has(c)) continue;
       try {
         this.sessions.set(c, attach(c,
-          (path,name) => resolve(this.settings,path,name),
+          (path,name,config) => resolve(this.settings,path,name,config),
           (...args) => this.mountPanel(view, ...args), e=>this.warn(e)));
       } catch (e) {
         this.sessions.set(c,null);
@@ -104,6 +152,7 @@ class ParametricBases extends Plugin {
   }
 
   async saveSettings(next) {
+    if (this.stopped || this.migrating) throw Error('Wait for Parametric Bases to finish loading.');
     if (this.saving) throw Error('A save is already in progress.');
     this.saving = true;
     try {

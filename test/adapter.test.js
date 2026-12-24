@@ -62,3 +62,16 @@ test('a replaced native table host is remounted without losing state',()=>{
   assert.equal(ui.count,1);assert.equal(ui.mounted,1);
   dispose();
 });
+test('changing the profile in a Table view refreshes the panel without opening another tab',()=>{
+  const {c,ui,items,mount}=fixture();
+  const profiles={Tasks:fields,Other:[{id:'q',label:'Text',property:'note.topic',type:'text'}]};
+  let choice='Tasks';
+  c.getViewConfig=()=>({get:()=>choice});
+  const off=attach(c,(path,name,config)=>profiles[config?.get('parameterProfile')],mount,assert.fail);
+  assert.equal(ui.mounted,1);
+  ui.change({cat:'A'});assert.equal(ui.count,1);
+  choice='Other';c.notifyView();assert.equal(ui.count,items.length);
+  ui.change({q:'B'});assert.equal(ui.count,2);
+  choice='';c.notifyView();assert.equal(ui.count,items.length);assert.equal(ui.mounted,0);
+  off();
+});
