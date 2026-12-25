@@ -77,7 +77,7 @@ function buildTasks(original, input, functions = new Set()) {
     'this.filterCategory.isEmpty() || this.filterCategory == "All" || '+catExpr+' == this.filterCategory',
     'this.filterStatus.isEmpty() || this.filterStatus == "All" || status == this.filterStatus',
     'if(this.filterPriority.isType("number"), '+rank+' >= this.filterPriority, true)',
-    'this.hideCompleted != true || (status != "done" && completed.isEmpty())',
+    'this.hideCompleted != true || (status != "done" && completed == null)',
     {or:['file.hasProperty("duration")','!file.hasProperty("duration")']},
     {or:['note["task/priority"] == 0','note["task/priority"] != 0']});
   const view={

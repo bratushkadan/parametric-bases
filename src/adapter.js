@@ -16,6 +16,9 @@ function attach(c, lookup, mount, report) {
   const nativeCount = menu.updateQuery;
   const ownSearch = Object.hasOwn(c, 'applySearchQuery');
   const ownCount = Object.hasOwn(menu, 'updateQuery');
+  const nativeGetConfig = c.getViewConfig;
+  const ownGetConfig = Object.hasOwn(c, 'getViewConfig');
+  const configs = new Map();
   let active = true;
   let panel, host, key, total;
   function clear() {
@@ -25,6 +28,34 @@ function attach(c, lookup, mount, report) {
       host?.remove();
       panel = host = undefined;
     }
+  }
+  function refresh() {
+    if (!active) return;
+    if (typeof c.requestNotifyView === 'function') c.requestNotifyView();
+    else c.notifyView();
+  }
+  // Native view forms mutate the view config directly and rely on their own
+  // save path to refresh the controller. Observe each view config so a profile
+  // change always remounts the panel, including for a newly added view.
+  function watchConfig(config) {
+    if (!config || typeof config.set !== 'function' || configs.has(config)) return;
+    const ownSet = Object.hasOwn(config, 'set');
+    const nativeSet = config.set;
+    function set(...args) {
+      const result = nativeSet.apply(this, args);
+      refresh();
+      return result;
+    }
+    try { config.set = set; } catch { return; }
+    configs.set(config, { ownSet, nativeSet, set });
+  }
+  function watchConfigsOff() {
+    for (const [config, entry] of configs) {
+      if (config.set !== entry.set) continue;
+      if (entry.ownSet) config.set = entry.nativeSet;
+      else delete config.set;
+    }
+    configs.clear();
   }
   function detach() {
     active = false;
@@ -36,13 +67,24 @@ function attach(c, lookup, mount, report) {
       if (ownCount) menu.updateQuery = nativeCount;
       else delete menu.updateQuery;
     }
+    if (c.getViewConfig === getConfig) {
+      if (ownGetConfig) c.getViewConfig = nativeGetConfig;
+      else delete c.getViewConfig;
+    }
+    watchConfigsOff();
     states.clear();
     clear();
+  }
+  function getConfig(...args) {
+    const config = nativeGetConfig.apply(this, args);
+    if (active) watchConfig(config);
+    return config;
   }
   function filter(rows) {
     total = undefined;
     const path = c.query?.file?.path;
     const config = c.getViewConfig?.();
+    watchConfig(config);
     const fields = path && c.view?.type === 'table' && lookup(path, c.viewName, config);
     if (!fields?.length) {
       if (host) clear();
@@ -84,6 +126,7 @@ function attach(c, lookup, mount, report) {
   try {
     c.applySearchQuery = search;
     menu.updateQuery = count;
+    if (typeof nativeGetConfig === 'function') c.getViewConfig = getConfig;
     if (c.query && c.view) c.notifyView();
   } catch (error) {
     detach();

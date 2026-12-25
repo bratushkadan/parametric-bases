@@ -24,6 +24,7 @@ test('one namespace builds an editable tasks table and a local category selector
   assert.equal(doc.formulas.Duration,'TaskDuration()');
   assert.ok(JSON.stringify(view.filters).includes('work/team/category'));
   assert.ok(view.filters.and.includes('file.hasProperty("completed")'));
+  assert.ok(view.filters.and.includes('this.hideCompleted != true || (status != "done" && completed == null)'));
   assert.deepEqual(doc.filters,prev.filters);
   assert.ok(!view.filters.and.includes('file.hasTag("work/team")'));
   const settings=initialSettings();
